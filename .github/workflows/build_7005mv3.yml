@@ -1,4 +1,4 @@
-name: Build ZWRT Firmware
+name: Build 7005mv3 Firmware
 
 on:
   schedule:
@@ -181,6 +181,7 @@ jobs:
           CONFIG_PACKAGE_fwupdate=y
           CONFIG_PACKAGE_luci-app-lxc=y
           CONFIG_PACKAGE_luci-theme-aerowrt=y
+          CONFIG_PACKAGE_luci-app-samba4=y
           EOF
           fi
 
