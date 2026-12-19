@@ -84,19 +84,9 @@ jobs:
   build:
     needs: check
     if: needs.check.outputs.should_build == 'true'
-    name: Build ${{ inputs.device_profile || 'zte_f7005mv3' }} (${{ matrix.label }})
+    name: Build ${{ inputs.device_profile || 'zte_f7005mv3' }} (插件版)
     runs-on: ubuntu-latest
     timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - id: pure
-            label: 纯净版
-            with_plugins: false
-          - id: plugins
-            label: 插件版
-            with_plugins: true
     env:
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: file_macro,locale,time_macros
@@ -149,9 +139,9 @@ jobs:
           path: |
             .ccache
             dl
-          key: zwrt-ccache-${{ matrix.id }}-${{ github.run_id }}
+          key: zwrt-ccache-plugins-${{ github.run_id }}
           restore-keys: |
-            zwrt-ccache-${{ matrix.id }}-
+            zwrt-ccache-plugins-
             zwrt-ccache-
 
       - name: Update & install feeds
@@ -160,10 +150,9 @@ jobs:
           ./scripts/feeds install -a
           ./scripts/feeds uninstall luci-app-lxc || true
 
-      - name: Configure target profile (${{ matrix.label }})
+      - name: Configure target profile (插件版)
         env:
           DEVICE_PROFILE: ${{ inputs.device_profile || 'zte_f7005mv3' }}
-          WITH_PLUGINS: ${{ matrix.with_plugins }}
           LAN_IP: ${{ inputs.lan_ip || '10.0.1.1' }}
           EXTRA_LUCI_APPS: ${{ inputs.extra_luci_apps || '' }}
         run: |
@@ -204,9 +193,8 @@ jobs:
           CONFIG_CCACHE=y
           EOF
 
-          if [ "$WITH_PLUGINS" = "true" ]; then
-            sed -i "s|option repo 'cnjn/immortalwrt'|option repo '${{ github.repository }}'|" package/utils/fwupdate/files/fwupdate.config
-            cat >> .config <<'EOF'
+          sed -i "s|option repo 'cnjn/immortalwrt'|option repo '${{ github.repository }}'|" package/utils/fwupdate/files/fwupdate.config
+          cat >> .config <<'EOF'
           CONFIG_BPF_TOOLCHAIN_HOST=y
           CONFIG_KERNEL_DEBUG_INFO=y
           # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
@@ -224,13 +212,12 @@ jobs:
           CONFIG_PACKAGE_luci-theme-aerowrt=y
           CONFIG_PACKAGE_luci-app-samba4=y
           EOF
-            for app in "${EXTRA_LUCI_APP_LIST[@]}"; do
-              echo "CONFIG_PACKAGE_${app}=y" >> .config
-            done
-          fi
+          for app in "${EXTRA_LUCI_APP_LIST[@]}"; do
+            echo "CONFIG_PACKAGE_${app}=y" >> .config
+          done
 
           make defconfig
-          echo "=== Target, BPF, ccache & Optional Package Config (${WITH_PLUGINS}) ==="
+          echo "=== Target, BPF, ccache & Plugin Package Config ==="
           grep -E '^(CONFIG_TARGET_zte|CONFIG_CCACHE|CONFIG_BPF_TOOLCHAIN|CONFIG_USE_LLVM|CONFIG_KERNEL_DEBUG_INFO_BTF|CONFIG_PACKAGE_(kmod-zte|zte-|luci-app-zte-iptv|zte-iptv-|luci-app-prism|luci-app-flowproxy|dae|mcfast|luci-app-fwupdate|fwupdate|luci-app-lxc|luci-theme-aerowrt))' .config || true
 
       - name: Download package sources
@@ -238,22 +225,22 @@ jobs:
           make download -j8 || make download -j1 V=s
           find dl -size -1024c -exec rm -f {} \;
 
-      - name: Compile firmware (${{ matrix.label }})
+      - name: Compile firmware (插件版)
         run: |
           CCACHE_DIR="$PWD/.ccache" ccache -z || true
-          echo "Building ${{ matrix.label }} with $(nproc) CPU cores..."
+          echo "Building 插件版 with $(nproc) CPU cores..."
           if ! make -j"$(nproc)"; then
             echo "Parallel build failed; retrying single-threaded with V=s..."
             make -j1 V=s
           fi
-          echo "===== ccache 命中率统计 (${{ matrix.label }}) ====="
+          echo "===== ccache 命中率统计 (插件版) ====="
           CCACHE_DIR="$PWD/.ccache" ccache -s || true
 
       - name: Collect sysupgrade firmware only
         id: output
         env:
           PROFILE: ${{ inputs.device_profile || 'zte_f7005mv3' }}
-          VARIANT_ID: ${{ matrix.id }}
+          VARIANT_ID: plugins
         run: |
           OUT_DIR="bin/targets/zte/zx279133"
           test -d "$OUT_DIR"
@@ -272,7 +259,7 @@ jobs:
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zwrt-${{ inputs.device_profile || 'zte_f7005mv3' }}-${{ inputs.branch || 'next' }}-${{ matrix.id }}-${{ steps.output.outputs.gitver }}
+          name: zwrt-${{ inputs.device_profile || 'zte_f7005mv3' }}-${{ inputs.branch || 'next' }}-plugins-${{ steps.output.outputs.gitver }}
           path: release_files/**
           retention-days: 30
 
@@ -288,7 +275,7 @@ jobs:
           merge-multiple: true
           path: release_files
 
-      - name: Create GitHub Release (纯净版 + 插件版)
+      - name: Create GitHub Release (插件版)
         env:
           GH_TOKEN: ${{ github.token }}
           PROFILE: ${{ inputs.device_profile || 'zte_f7005mv3' }}
@@ -302,13 +289,12 @@ jobs:
           for f in release_files/*.bin; do
             [ -f "$f" ] || continue
             base=$(basename "$f")
-            label="${base//-pure-/-纯净版-}"
-            label="${label//-plugins-/-插件版-}"
+            label="${base//-plugins-/-插件版-}"
             ASSETS+=("${f}#${label}")
           done
           gh release create "$TAG" "${ASSETS[@]}" -R "${{ github.repository }}" --target "${{ github.ref_name }}" \
             --title "ZWRT ${PROFILE} (${BRANCH} @ ${GITVER})" \
-            --notes "Automated GitHub Actions build from upstream \`fxfall/ZWRT\` \`${BRANCH}\` (\`${GITVER}\`, commit \`${COMMIT}\`) for device profile \`${PROFILE}\` (includes 纯净版 and 插件版)."
+            --notes "Automated GitHub Actions plugin build from upstream \`fxfall/ZWRT\` \`${BRANCH}\` (\`${GITVER}\`, commit \`${COMMIT}\`) for device profile \`${PROFILE}\`."
 
   upload_quark:
     name: Upload to Quark Pan
@@ -323,7 +309,7 @@ jobs:
           merge-multiple: true
           path: release_files
 
-      - name: Upload both firmware variants to Quark Pan (parallel)
+      - name: Upload plugin firmware to Quark Pan
         env:
           KUAKE_COOKIE: ${{ secrets.QUARK_COOKIE }}
           BASE_DIR: ${{ vars.QUARK_BASE_DIR || '/外发分享/ZWRT-Daily' }}
@@ -347,8 +333,7 @@ jobs:
           for f in release_files/*.bin; do
             [ -f "$f" ] || continue
             base=$(basename "$f")
-            cname="${base//-pure-/-纯净版-}"
-            cname="${cname//-plugins-/-插件版-}"
+            cname="${base//-plugins-/-插件版-}"
             mv -f "$f" "release_files/${cname}"
             echo "Starting parallel upload: ${cname} -> Quark ${DATE_DIR}/..."
             (
@@ -379,7 +364,7 @@ jobs:
           merge-multiple: true
           path: release_files
 
-      - name: Upload both firmware variants to Baidu Netdisk (parallel)
+      - name: Upload plugin firmware to Baidu Netdisk
         env:
           BAIDU_COOKIE: ${{ secrets.BAIDU_COOKIE }}
           BASE_DIR: ${{ vars.BAIDU_BASE_DIR || '/外发分享/ZWRT-Daily' }}
@@ -396,8 +381,7 @@ jobs:
           for f in release_files/*.bin; do
             [ -f "$f" ] || continue
             base=$(basename "$f")
-            cname="${base//-pure-/-纯净版-}"
-            cname="${cname//-plugins-/-插件版-}"
+            cname="${base//-plugins-/-插件版-}"
             mv -f "$f" "release_files/${cname}"
           done
           ls -lh release_files
