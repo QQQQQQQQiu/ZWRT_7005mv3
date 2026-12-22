@@ -175,7 +175,7 @@ jobs:
       - name: Download package sources
         run: |
           make download -j8 || make download -j1 V=s
-          find dl -size -1024c -exec rm -f {} \;
+          find dl -type f -not -path 'dl/go-mod-cache/*' -size -1024c -delete
 
       - name: Compile firmware
         run: |
